@@ -107,10 +107,18 @@ Zoom into whole-slide images and other huge images on a server like in QuPath: *
 ```bash
 peek myserver:/data/slides        # browse a folder (thumbnail grid, click to open)
 peek myserver:/data/a.ome.tif     # open one image
+peek myserver:/data/a.svs cells.geojson   # with GeoJSON on top (QuPath export, CellViT …)
 peek ~/Pictures                   # local images work too
 ```
 
 Scroll to zoom, drag to pan, minimap in the corner, ←/→ for previous/next, Esc back to the folder, ⌘-click a thumbnail for a new tab. OME-TIFF and pyramidal TIFF, `.svs` `.ndpi` `.mrxs` `.scn` and plain PNG/JPEG/TIFF are supported, with µm per pixel and a scale bar for slides. Nothing is installed on the server: the viewer is sent over ssh and the right conda env is picked automatically (`peek --setup myserver` installs missing packages with `pip --user`).
+
+**GeoJSON overlays work like in QuPath:**
+
+- **Loading:** a `.geojson` named like the image loads by itself, e.g. `a.geojson`, `a_cells.geojson`, or CellViT's `a/cell_detection/cells.geojson`. You can also drop one onto the page, or pick one in the ◇ panel (`o`).
+- **In the panel:** show or hide classes, change their colors, fill, and set the opacity.
+- **Selecting:** click a cell to see its class and measurements.
+- **Speed:** shapes are drawn on the server, so a million cells stay smooth. Overlays need numpy there.
 
 > Want only this? There's a standalone, lighter version for colleagues: [liuxiaZzz/peek](https://github.com/liuxiaZzz/peek).
 

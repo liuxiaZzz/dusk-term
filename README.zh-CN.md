@@ -103,10 +103,16 @@ GCR 更新只会覆盖它自己的文件，dusk 放在 `~/.config/dusk`，互不
 ```bash
 peek myserver:/data/slides       # 浏览服务器上的文件夹（缩略图网格，点开即看）
 peek myserver:/data/a.svs        # 直接打开一张
+peek myserver:/data/a.svs cells.geojson   # 叠上 GeoJSON（QuPath 导出、CellViT 结果等）
 peek ~/Pictures                     # 本机的图片也行
 ```
 
 - 滚轮缩放、拖动平移，右下角小地图；← / → 上一张 / 下一张，Esc 回文件夹，`0` 适应窗口，`f` 全屏
+- **GeoJSON 叠加层**，效果和 QuPath 一样：
+  - **怎么叠上：** 和图片同名的 `.geojson` 会自动叠上（如 `a.geojson`、`a_cells.geojson`，或 CellViT 的 `a/cell_detection/cells.geojson`）；也可以把本机的 `.geojson` 拖进网页，或者在 ◇ 面板（`o`）里选文件。
+  - **面板里能做什么：** 按分类开关、改颜色，切换填充，调不透明度。
+  - **查看对象：** 点一个细胞就能看它的分类和测量值。
+  - **性能：** 图形在服务器上画好再传过来，上百万个细胞也流畅。需要服务器上有 numpy。
 - 支持 OME-TIFF 和金字塔 TIFF（直接读里面的多分辨率层）、.svs .ndpi .mrxs .scn 等切片（显示 µm/px、比例尺和物镜倍数），以及 png / jpg / tif 等普通大图
 - 服务器只需要 Python 和几个包：pillow，OME-TIFF 需要 tifffile + zarr + imagecodecs，.svs 等需要 openslide。会自动在你已有的 conda 环境里挑一个装得最全的；都没有就问你要不要装（`pip --user`，只装在你的用户目录），也可以 `peek --setup 服务器` 手动装
 - 服务器上不需要装 Dusk：看图程序通过 ssh 临时传过去运行，只监听服务器本机，经 ssh 隧道到你的电脑；按 Ctrl-C 一起关掉（3 小时没人看也会自己退出）

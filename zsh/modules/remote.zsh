@@ -78,8 +78,10 @@ fi
 # ─── peek: zoom into huge images like QuPath; tiles are cut where the files are ──
 #   peek host:/data/slides      browse a folder on a server in your local browser
 #   peek host:/data/a.svs       open one image (whole-slide .svs .ndpi .mrxs …, or png/jpg/tif)
+#   peek host:/data/a.svs cells.geojson   …with GeoJSON shapes on top (QuPath, CellViT …);
+#                               a .geojson named like the image loads by itself, or drop one on the page
 #   peek ~/Pictures             a local folder or file
-#   peek --setup [host]         install what it needs there (pip --user: pillow, openslide)
+#   peek --setup [host]         install what it needs there (pip --user: pillow, openslide, tifffile)
 # Needs nothing installed on the server beyond Python + those packages: the viewer is sent
 # over ssh. DUSK_VIEW_PYTHON picks a specific interpreter.
 : ${DUSK_VIEW_PYTHON:=}
@@ -104,7 +106,7 @@ _dk_free_port() {
 
 _dk_peek_setup() {   # _dk_peek_setup [host]
   local host=$1; _dk_view_pick_py
-  local cmd="DVP=${(qq)DUSK_VIEW_PYTHON}; $REPLY; echo \"→ \$PY\"; \"\$PY\" -m pip install --user --upgrade pillow openslide-python openslide-bin"
+  local cmd="DVP=${(qq)DUSK_VIEW_PYTHON}; $REPLY; echo \"→ \$PY\"; \"\$PY\" -m pip install --user --upgrade pillow numpy tifffile imagecodecs zarr openslide-python openslide-bin"
   local where=${host:-${${DUSK_ZH:+本机}:-this computer}}
   _dk_pink "  ${${DUSK_ZH:+安装看图需要的 Python 包（pillow、openslide、tifffile）到}:-Installing the Python packages peek needs (pillow, openslide, tifffile) on} $where${${DUSK_ZH:+，只装在你的用户目录}:-, in your user folder only}"
   if [[ -n $host ]]; then command ssh -o ClearAllForwardings=yes "$host" "$cmd"
@@ -115,12 +117,16 @@ _dk_peek() {
   if [[ -z $1 || $1 == -h || $1 == --help ]]; then
     if [[ -n $DUSK_ZH ]]; then
       print "用法: peek 服务器:/路径      在本机浏览器里看服务器上的大图或文件夹"
+      print "      peek 服务器:/图 x.geojson   再叠上 GeoJSON（QuPath 导出、CellViT 结果等）"
       print "      peek ~/本机路径        看本机的图"
       print "      peek --setup [服务器]  安装需要的 Python 包"
+      print "  和图片同名的 .geojson 会自动叠上；也可以把 .geojson 拖到网页里，或按 o 打开叠加层面板"
     else
       print "usage: peek server:/path      view huge images or a folder on a server in your browser"
+      print "       peek server:/image x.geojson   …with GeoJSON shapes on top (QuPath export, CellViT …)"
       print "       peek ~/local/path      view local images"
       print "       peek --setup [server]  install the Python packages it needs"
+      print "  A .geojson named like the image loads by itself; or drop one onto the page, or press o"
     fi
     return 0
   fi
@@ -128,10 +134,30 @@ _dk_peek() {
   local script=$DUSK_DIR/viewer/dusk_view.py
   [[ -f $script ]] || { print "${${DUSK_ZH:+找不到看图程序，先运行 dusk update}:-viewer not found, run dusk update first}"; return 1 }
 
-  local target=$1 host="" tpath=$1
+  local target="" a
+  local -a overlays args=("$@")
+  while (( $# )); do
+    case $1 in
+      -g|--geojson) [[ -n $2 ]] || { print "--geojson <file>"; return 1 }; overlays+=("$2"); shift 2; continue ;;
+      *.geojson|*.GEOJSON|*.json|*.JSON) [[ -n $target ]] && { overlays+=("$1"); shift; continue } ;;
+    esac
+    [[ -n $target ]] && { print "${${DUSK_ZH:+一次只能看一张图或一个文件夹}:-one image or folder at a time}: $target, $1"; return 1 }
+    target=$1; shift
+  done
+  local host="" tpath=$target
   if [[ ! -e $target && $target == *:* && ${target%%:*} != */* ]]; then
     host=${target%%:*}; tpath=${target#*:}; [[ -z $tpath ]] && tpath=.
   fi
+  # overlays are on the same machine as the image: drop "host:" in front, make local ones absolute
+  local ovargs=""
+  for a in $overlays; do
+    [[ -n $host && $a == $host:* ]] && a=${a#$host:}
+    if [[ -z $host ]]; then
+      [[ -f $a ]] || { print "${${DUSK_ZH:+没有这个 GeoJSON 文件}:-no such GeoJSON file}: $a"; return 1 }
+      a=${a:A}
+    fi
+    ovargs+=" --overlay ${(qq)a}"
+  done
   if [[ -z $host && -n $SSH_CONNECTION ]]; then      # on a server: the browser lives on your Mac
     print "${${DUSK_ZH:+这里是服务器，浏览器在你的电脑上。在你的电脑上运行：}:-This is a server — the browser is on your computer. Run this there:}"
     _dk_pink "  peek ${HOST%%.*}:${tpath:A}"
@@ -151,11 +177,11 @@ _dk_peek() {
     if [[ -n $host ]]; then
       _dk_view_pick_py
       local b64=$(base64 < $script | tr -d '\n')
-      local cmd="DVP=${(qq)DUSK_VIEW_PYTHON}; $REPLY; exec \"\$PY\" -u -c \"import base64;exec(compile(base64.b64decode('$b64'),'dusk_view','exec'))\" --port $port --brand 'Dusk View' --path ${(qq)tpath}"
+      local cmd="DVP=${(qq)DUSK_VIEW_PYTHON}; $REPLY; exec \"\$PY\" -u -c \"import base64;exec(compile(base64.b64decode('$b64'),'dusk_view','exec'))\" --port $port --brand 'Dusk View' --path ${(qq)tpath}$ovargs"
       # -tt: a terminal on the server, so the viewer gets hung up on when this connection ends
       command ssh -tt -o ServerAliveInterval=30 -o LogLevel=ERROR -L $port:127.0.0.1:$port "$host" "$cmd" >$log 2>$err </dev/null &
     else
-      ${DUSK_VIEW_PYTHON:-python3} -u $script --port $port --brand 'Dusk View' --path "$tpath" >$log 2>$err &
+      eval "${(q)${DUSK_VIEW_PYTHON:-python3}} -u ${(q)script} --port $port --brand 'Dusk View' --path ${(q)tpath}$ovargs" >$log 2>$err &
     fi
     pid=$!
     local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' i=0; state=""
@@ -180,12 +206,13 @@ _dk_peek() {
         grep -q DUSK_VIEW_NO_OPENSLIDE $log && \
           _dk_dim "    ${${DUSK_ZH:+（没有 openslide/tifffile：普通图片能看，切片需要先 peek --setup}:-(no openslide/tifffile there: PNG/JPEG work; slides need peek --setup} $host)"
         _dk_dim "    ${${DUSK_ZH:+滚轮缩放 · 拖动平移 · ←/→ 上一张/下一张 · Esc 回文件夹 · ⌘+点击开新标签页 · 这里按 Ctrl-C 结束}:-scroll to zoom · drag to pan · ←/→ next image · Esc back · ⌘-click opens a new tab · Ctrl-C here to stop}"
+        _dk_dim "    ${${DUSK_ZH:+GeoJSON：同名文件自动叠上 · 拖进网页 · ◇ 或 o 打开叠加层面板}:-GeoJSON: named like the image → loads by itself · drop one onto the page · ◇ or o for the overlay panel}"
         (( ${DUSK_VIEW_NO_OPEN:-0} )) || { (( $+commands[open] )) && open "$url" }
         wait $pid ;;
       DUSK_VIEW_MISSING*)
         print "  ${${DUSK_ZH:+缺少 Python 包}:-missing Python packages}: ${state#DUSK_VIEW_MISSING }"
         if _dk_ask "  ${${DUSK_ZH:+现在装上吗？（pip --user，只装在你的用户目录）}:-Install them now? (pip --user, your user folder only)}"; then
-          _dk_peek_setup "$host" && _dk_peek "$@"
+          _dk_peek_setup "$host" && _dk_peek "${args[@]}"
         fi ;;
       DUSK_VIEW_ERROR*)
         print "  ${state#DUSK_VIEW_ERROR }" ;;
