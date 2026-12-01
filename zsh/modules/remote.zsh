@@ -120,12 +120,16 @@ _dk_peek() {
       print "      peek 服务器:/图 x.geojson   再叠上 GeoJSON（QuPath 导出、CellViT 结果等）"
       print "      peek ~/本机路径        看本机的图"
       print "      peek --setup [服务器]  安装需要的 Python 包"
+      print "      --outlines 文件夹      每张图的注释存在 文件夹/<图片名>.geojson（打开图时载入，新画的存进去）"
+      print "      --classes A,B,C        注释用的分类，数字键 1–9 依次对应"
       print "  和图片同名的 .geojson 会自动叠上；也可以把 .geojson 拖到网页里，或按 o 打开叠加层面板"
     else
       print "usage: peek server:/path      view huge images or a folder on a server in your browser"
       print "       peek server:/image x.geojson   …with GeoJSON shapes on top (QuPath export, CellViT …)"
       print "       peek ~/local/path      view local images"
       print "       peek --setup [server]  install the Python packages it needs"
+      print "       --outlines DIR         annotations of each image in DIR/<image name>.geojson (loaded, new ones saved there)"
+      print "       --classes A,B,C        classes to annotate with, keys 1-9 in this order"
       print "  A .geojson named like the image loads by itself; or drop one onto the page, or press o"
     fi
     return 0
@@ -134,11 +138,13 @@ _dk_peek() {
   local script=$DUSK_DIR/viewer/dusk_view.py
   [[ -f $script ]] || { print "${${DUSK_ZH:+找不到看图程序，先运行 dusk update}:-viewer not found, run dusk update first}"; return 1 }
 
-  local target="" a
+  local target="" a outlines=${PEEK_OUTLINES:-} classes=${PEEK_CLASSES:-}
   local -a overlays args=("$@")
   while (( $# )); do
     case $1 in
       -g|--geojson) [[ -n $2 ]] || { print "--geojson <file>"; return 1 }; overlays+=("$2"); shift 2; continue ;;
+      --outlines) [[ -n $2 ]] || { print "--outlines <folder>"; return 1 }; outlines=$2; shift 2; continue ;;
+      --classes) [[ -n $2 ]] || { print "--classes Tumor,Stroma,…"; return 1 }; classes=$2; shift 2; continue ;;
       *.geojson|*.GEOJSON|*.json|*.JSON) [[ -n $target ]] && { overlays+=("$1"); shift; continue } ;;
     esac
     [[ -n $target ]] && { print "${${DUSK_ZH:+一次只能看一张图或一个文件夹}:-one image or folder at a time}: $target, $1"; return 1 }
@@ -158,6 +164,11 @@ _dk_peek() {
     fi
     ovargs+=" --overlay ${(qq)a}"
   done
+  if [[ -n $outlines ]]; then                          # where annotations live (on the image's machine)
+    if [[ -n $host ]]; then outlines=${outlines#$host:}; else outlines=${outlines:a}; fi
+    ovargs+=" --outlines ${(qq)outlines}"
+  fi
+  [[ -n $classes ]] && ovargs+=" --classes ${(qq)classes}"
   if [[ -z $host && -n $SSH_CONNECTION ]]; then      # on a server: the browser lives on your Mac
     print "${${DUSK_ZH:+这里是服务器，浏览器在你的电脑上。在你的电脑上运行：}:-This is a server — the browser is on your computer. Run this there:}"
     _dk_pink "  peek ${HOST%%.*}:${tpath:A}"
