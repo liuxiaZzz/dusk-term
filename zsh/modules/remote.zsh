@@ -167,23 +167,30 @@ _dk_peek() {
   [[ -n $host || -e $tpath ]] || { print "${${DUSK_ZH:+没有这个文件或文件夹}:-no such file or folder}: $tpath"; return 1 }
 
   setopt local_options local_traps no_monitor no_notify
-  local attempt log err pid state port
+  local attempt log err pid state port wfd fifo
   # closing the terminal tab (HUP) or killing the shell must not leave the ssh tunnel behind
-  trap '[[ -n $pid ]] && kill $pid 2>/dev/null; exit 129' HUP
+  trap '[[ -n $pid ]] && kill $pid 2>/dev/null; exit 129' HUP   # (closing the input pipe also stops it)
   trap '[[ -n $pid ]] && kill $pid 2>/dev/null; exit 143' TERM
   for attempt in 1 2; do
     _dk_free_port || { print "${${DUSK_ZH:+找不到空闲端口}:-no free port found}"; return 1 }; port=$REPLY
     log=$(mktemp) err=$(mktemp)
     if [[ -n $host ]]; then
       _dk_view_pick_py
-      local b64=$(base64 < $script | tr -d '\n')
-      local cmd="DVP=${(qq)DUSK_VIEW_PYTHON}; $REPLY; exec \"\$PY\" -u -c \"import base64;exec(compile(base64.b64decode('$b64'),'dusk_view','exec'))\" --port $port --brand 'Dusk View' --path ${(qq)tpath}$ovargs"
-      # -tt: a terminal on the server, so the viewer gets hung up on when this connection ends
-      command ssh -tt -o ServerAliveInterval=30 -o LogLevel=ERROR -L $port:127.0.0.1:$port "$host" "$cmd" >$log 2>$err </dev/null &
+      # The viewer is too long for a command line (Linux allows 128 KB per argument), so the
+      # server's shell reads two lines from ssh's input: a shell command, then the program
+      # (base64). The viewer watches that input and exits when it closes (Ctrl-C, closed tab,
+      # lost connection).
+      local boot='import sys,os,base64,threading as t;c=sys.stdin.readline();t.Thread(target=lambda:(sys.stdin.read(),os._exit(0)),daemon=True).start();exec(compile(base64.b64decode(c),"dusk_view","exec"))'
+      local line="DVP=${(qq)DUSK_VIEW_PYTHON}; $REPLY; exec \"\$PY\" -u -c ${(qq)boot} --port $port --brand 'Dusk View' --path ${(qq)tpath}$ovargs"
+      fifo=$(mktemp -u "${TMPDIR:-/tmp}/dusk-peek.XXXXXX") && mkfifo -m 600 $fifo || return 1
+      command ssh -T -o ServerAliveInterval=30 -o LogLevel=ERROR -L $port:127.0.0.1:$port "$host" "exec sh -c 'read -r l; eval \"\$l\"'" <$fifo >$log 2>$err &
+      pid=$!
+      exec {wfd}>$fifo; command rm -f $fifo            # kept open while peek runs
+      { print -r -- $line; base64 < $script | tr -d '\n'; print } >&$wfd 2>/dev/null &!
     else
       eval "${(q)${DUSK_VIEW_PYTHON:-python3}} -u ${(q)script} --port $port --brand 'Dusk View' --path ${(q)tpath}$ovargs" >$log 2>$err &
+      pid=$!
     fi
-    pid=$!
     local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' i=0; state=""
     while (( i < 600 )); do                          # up to ~60 s (first ssh + loading a big image)
       state=$(tr -d '\r' < $log 2>/dev/null | grep -m1 -oE '^DUSK_VIEW_(READY|MISSING|ERROR).*')
@@ -193,7 +200,9 @@ _dk_peek() {
       sleep 0.1
     done
     printf '\r\e[K'
-    if [[ $state == DUSK_VIEW_ERROR*port* && $attempt == 1 ]]; then kill $pid 2>/dev/null; command rm -f $log $err; continue; fi
+    if [[ $state == DUSK_VIEW_ERROR*port* && $attempt == 1 ]]; then
+      kill $pid 2>/dev/null; [[ -n $wfd ]] && { exec {wfd}>&-; wfd=""; }; command rm -f $log $err; continue
+    fi
     break
   done
 
@@ -222,6 +231,7 @@ _dk_peek() {
     esac
   } always {
     kill $pid 2>/dev/null
+    [[ -n $wfd ]] && exec {wfd}>&-
     command rm -f $log $err
   }
 }
