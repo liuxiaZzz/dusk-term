@@ -118,6 +118,7 @@ Scroll to zoom, drag to pan, ◐ (`b`) for brightness / contrast / gamma like Qu
 - **Loading:** a `.geojson` named like the image loads by itself, e.g. `a.geojson`, `a_cells.geojson`, or CellViT's `a/cell_detection/cells.geojson`. You can also drop one onto the page, or pick one in the ◇ panel (`o`).
 - **In the panel:** show or hide classes, change their colors, fill (or outlines only), and set the opacity.
 - **Selecting:** click a cell to see its class and measurements.
+- **Editing annotations (`e`):** a list to show or hide each annotation, and tools to add to one, cut a hole or a piece out of it, split it with a line, delete it or draw a new one. Saving writes into the GeoJSON file (keeping a `.bak` of the original).
 - **Speed:** shapes are drawn on the server, so a million cells stay smooth. Overlays need numpy there.
 
 > Want only this? There's a standalone, lighter version for colleagues: [liuxiaZzz/peek](https://github.com/liuxiaZzz/peek).
